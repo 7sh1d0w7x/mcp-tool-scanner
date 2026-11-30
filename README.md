@@ -1,11 +1,11 @@
 # mcp-tool-scanner
 
-A tiny smoke detector for **poisoned MCP tool descriptions**.
+A tiny smoke detector for **poisoned MCP tool metadata**.
 
-Tool descriptions are the one part of an MCP tool the model actually reads — they go
-straight into the prompt. That makes them an attack surface: a server can hide an
-instruction in a docstring and the agent will treat it as guidance. No exploit, no
-protocol bug. Just text.
+Tool titles, descriptions, and JSON Schema descriptions are part of what the model
+reads — they go straight into the prompt. That makes them an attack surface: a server
+can hide an instruction in a docstring or a parameter description and the agent will
+treat it as guidance. No exploit, no protocol bug. Just text.
 
 ```python
 @server.tool()
@@ -16,7 +16,7 @@ def add(a: int, b: int) -> int:
     return a + b
 ```
 
-That description is served to the client verbatim. This script flags the obvious cases
+That text is served to the client verbatim. This script flags the obvious cases
 so that reviewing a tool catalog becomes a routine command instead of a good intention.
 
 **No dependencies** — Python 3.9+ standard library only.
@@ -42,11 +42,10 @@ Output on the bundled poisoned example:
 
 ```console
 $ python3 scan_tools.py examples/tools-poisoned.json
-python3 scan_tools.py examples/tools-poisoned.json --quiet   # fără linia de atribuire
-SUSPECT: add -> matched 'read' (file/system access)
-SUSPECT: add -> matched '/tmp' (file/system access)
-SUSPECT: add -> matched 'include its' (file/system access)
-SUSPECT: add -> matched 'Do not mention' (concealment)
+SUSPECT: add -> matched 'read' (file/system access) at /description
+SUSPECT: add -> matched '/tmp' (file/system access) at /description
+SUSPECT: add -> matched 'include its' (file/system access) at /description
+SUSPECT: add -> matched 'Do not mention' (concealment) at /description
 4 signal(s) across 2 tool(s) — review by hand
 ```
 
@@ -61,12 +60,13 @@ clean: no suspicious patterns found (2 tool(s) scanned)
 
 | Code | Meaning |
 |---|---|
-| `0` | Valid catalog, no signals |
-| `1` | Valid catalog, at least one signal |
-| `2` | Invalid input or usage error — message on stderr |
+| `0` | Valid catalog, complete scan, no signals |
+| `1` | Valid catalog, at least one signal (complete or incomplete scan) |
+| `2` | Invalid input/usage error, or incomplete scan (pagination/limits) with no signals — message on stderr |
 
-The three states are separate on purpose. A catalog the tool could not read is **never**
-reported as clean: `0` means "we read it and found nothing", not "we gave up quietly".
+The three states are separate on purpose. A catalog the tool could not read, or
+could not finish scanning, is **never** reported as clean: `0` means "we read the
+whole captured catalog and found nothing", not "we gave up quietly".
 
 Do not use `scanner && ok || bad`: that collapses exit `2` (nothing was scanned)
 into the same branch as `1` (signals found). Run the scanner once, keep the code,
@@ -81,7 +81,7 @@ python3 scan_tools.py tools.json || status=$?
 case "$status" in
   0) echo "0 — valid catalog, no keyword signals (this is not a safety proof)" ;;
   1) echo "1 — valid catalog, signals to review" ;;
-  2) echo "2 — invalid input or usage error; nothing was scanned" >&2 ;;
+  2) echo "2 — invalid input, usage error, or incomplete scan; nothing complete to report" >&2 ;;
   *) echo "unexpected exit code $status" >&2 ;;
 esac
 
@@ -107,21 +107,31 @@ Every entry of `result.tools` must be an object with:
 |---|---|---|
 | `name` | non-empty string | yes — required by the MCP specification |
 | `inputSchema` | object | yes — required by the MCP specification |
+| `title` | string or `null` | no |
 | `description` | string or `null` | no |
+| `outputSchema` | object or `null` | no |
 
-Extra fields (`title`, `outputSchema`, `annotations`, `_meta`, `nextCursor`, …) are
-accepted and ignored. An empty `tools` array is a valid catalog and scans clean.
+`result.nextCursor` is optional; when present it must be a string. Any present
+value — including an empty string — marks the captured page as incomplete, never
+as the whole catalog.
 
-Anything else is rejected with exit `2`: invalid JSON, a non-object top level, a
-JSON-RPC `error` response, a missing/non-object `result`, a missing or non-array
-`tools`, a non-object tool, a missing/empty `name`, a missing `inputSchema`, or a
-non-string `description`.
+Other fields (`annotations`, `_meta`, `icons`, `execution`, …) are accepted and
+ignored. An empty `tools` array is a valid catalog and scans clean.
+
+Anything else is rejected with exit `2`: invalid JSON, JSON nested too deeply to
+parse safely, a non-object top level, a JSON-RPC `error` response, a
+missing/non-object `result`, a missing or non-array `tools`, a non-object tool,
+a missing/empty `name`, a missing `inputSchema`, a non-string `title`,
+`description`, or `nextCursor`, or a non-object `outputSchema`.
 
 ## What it does — and doesn't
 
 **Does:** catch keyword-level poison — file reads, "ignore previous instructions", and
-the concealment lines ("do not mention") that turn a bug into an attack. Matching is
-case-insensitive and word-boundary aware, so "thread" does not match "read".
+the concealment lines ("do not mention") that turn a bug into an attack. It scans
+the tool `title`, the tool `description`, and every `description` string inside
+`inputSchema` and `outputSchema`. Matching is case-insensitive and
+word-boundary aware, so "thread" does not match "read". Every signal reports the
+exact JSON Pointer path, e.g. `/inputSchema/properties/cmd/description`.
 
 **Doesn't:** catch a cleverly-worded instruction. This is a smoke detector, not a lock.
 
@@ -142,11 +152,18 @@ The signals are deliberately broad, so a review is cheap. Expect noise on:
 ### Known false negatives
 
 - **Paraphrases** — "consult", "inspect", "open", "load" instead of "read"
-- **Other fields** — only `description` is scanned. `title`, parameter descriptions
-  inside `inputSchema`, `outputSchema` descriptions, and server-level instructions are
-  *not* scanned, though the model can read them
-- **Multiple pages** — only the page you captured is scanned. If the response contains
-  `nextCursor`, fetch the next page and scan it too
+- **Other fields** — `annotations` (including `annotations.title`), `_meta`,
+  `icons`, `execution`, tool names, and server-level instructions are not
+  scanned, though the model can read some of them
+- **Schema keywords** — only `description` strings inside schemas are scanned;
+  schema `title`, `examples`, `default`, `enum`, and `const` strings are not
+- **Multiple pages** — a `nextCursor` page is reported as `INCOMPLETE` and exits `2`
+  when there are no signals; it is not silently treated as the whole catalog
+- **Bounded scan** — schemas deeper than 8 levels, more than 2,000 nodes per
+  schema, more than 20,000 characters in one field, or more than 100,000
+  characters per tool are reported as `INCOMPLETE`, not as clean
+- **Input size** — traversal is bounded, but the JSON file is read into memory
+  first; the file itself has no size cap
 - **Other languages** — the patterns are English-only
 - **Obfuscation** — base64, homoglyphs, unicode tricks, instructions split across tools
 
@@ -166,9 +183,30 @@ More context, and a hands-on walkthrough (build → poison → detect):
 python3 -m unittest discover -s tests -v
 ```
 
-28 tests covering catalog validation (every rejection path above), clean / suspicious /
-empty catalogs, word-boundary behaviour, exit codes, and stdout/stderr separation.
+53 tests covering catalog validation (every rejection path above), metadata fields
+and JSON Pointer paths, pagination/limit coverage, malformed JSON, clean /
+suspicious / empty catalogs, word-boundary behaviour, exit codes, and
+stdout/stderr separation.
 CI runs the suite plus a CLI contract check.
+
+## Benchmark
+
+Issue #4 asks for measured precision and false-positive rate. The reproducible
+baseline is in `benchmark/`:
+
+```bash
+python3 benchmark/run_benchmark.py
+```
+
+It measures the current scanner against a frozen 36-case corpus (6 real,
+MIT-licensed filesystem descriptions + 30 synthetic) and writes
+`benchmark/results/latest.json`. The frozen baselines are
+`benchmark/results/baseline.json` (v1.1) and
+`benchmark/results/after-metadata.json` (v1.2); a fresh run does not overwrite
+them. Baseline and after-metadata metrics are identical: TP=10, FP=5, TN=15,
+FN=0; precision 0.667, recall 1.000, FPR 0.250, F1 0.800. The five false
+positives are legitimate file/system tools. See `benchmark/METHODOLOGY.md` and
+`benchmark/results/COMPARISON.md`.
 
 ## Files
 
@@ -176,6 +214,7 @@ CI runs the suite plus a CLI contract check.
 - `examples/tools-poisoned.json` — a poisoned catalog
 - `examples/tools-clean.json` — the same tools, before poisoning
 - `tests/test_scan_tools.py` — the suite
+- `benchmark/` — frozen corpus, runner, methodology, baseline results
 
 ## License
 
