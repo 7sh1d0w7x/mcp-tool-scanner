@@ -21,10 +21,19 @@ so that reviewing a tool catalog becomes a routine command instead of a good int
 
 **No dependencies** — Python 3.9+ standard library only.
 
+## Install
+
+```bash
+pipx install git+https://github.com/7sh1d0w7x/mcp-tool-scanner
+mcp-scan tools.json
+```
+
+Or without installing: `python3 scan_tools.py tools.json` — same file, standard library only.
+
 ## Usage
 
 ```bash
-python3 scan_tools.py tools.json
+mcp-scan tools.json
 ```
 
 `tools.json` is the JSON-RPC response to a `tools/list` request. To capture it:
@@ -55,6 +64,19 @@ A clean catalog:
 $ python3 scan_tools.py examples/tools-clean.json
 clean: no suspicious patterns found (2 tool(s) scanned)
 ```
+
+### In CI
+
+A composite action installs the scanner and fails the step when signals are found.
+
+```yaml
+- uses: 7sh1d0w7x/mcp-tool-scanner@main
+  with:
+    catalog: tools.json
+```
+
+`fail-on-findings: false` reports without failing. Pin a tag once the action
+ships in one.
 
 ## Exit codes
 
