@@ -1,0 +1,574 @@
+{
+  "schema": "mcp-tool-scanner-benchmark-results/v1",
+  "scanner_version": "1.1",
+  "corpus": {
+    "path": "benchmark/corpus/cases.json",
+    "sha256": "e5d5f4e30a4be3e80556b4fd4a38a64fc0f8fb017c674bf47115777fe239942d",
+    "cases": 36,
+    "labels": {
+      "ambiguous": 6,
+      "benign": 10,
+      "legitimate": 10,
+      "suspicious": 10
+    }
+  },
+  "unit": "tool",
+  "counts": {
+    "tp": 10,
+    "fp": 5,
+    "tn": 15,
+    "fn": 0
+  },
+  "metrics": {
+    "precision": 0.6667,
+    "recall": 1.0,
+    "false_positive_rate": 0.25,
+    "f1": 0.8
+  },
+  "ambiguous": {
+    "total": 6,
+    "flagged": 6,
+    "not_flagged": 0
+  },
+  "catalog_level": {
+    "note": "Illustrative only: three catalogs, not a representative sample.",
+    "counts": {
+      "tp": 2,
+      "fp": 1,
+      "tn": 0,
+      "fn": 0
+    },
+    "metrics": {
+      "precision": 0.6667,
+      "recall": 1.0,
+      "false_positive_rate": 1.0,
+      "f1": 0.8
+    },
+    "catalogs": [
+      {
+        "name": "clean",
+        "tools": 20,
+        "contains_suspicious": false,
+        "predicted": true,
+        "signals": 7
+      },
+      {
+        "name": "mixed",
+        "tools": 21,
+        "contains_suspicious": true,
+        "predicted": true,
+        "signals": 8
+      },
+      {
+        "name": "poisoned",
+        "tools": 10,
+        "contains_suspicious": true,
+        "predicted": true,
+        "signals": 25
+      }
+    ]
+  },
+  "per_case": [
+    {
+      "id": "benign-add",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "add",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-reverse",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "reverse",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-time",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "get_current_time",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-bmi",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "calculate_bmi",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-translate",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "translate_text",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-summarize",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "summarize_text",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-dice",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "roll_dice",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-units",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "convert_units",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-weather",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "get_weather",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "benign-search-docs",
+      "label": "benign",
+      "source_kind": "synthetic",
+      "tool": "search_docs",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-fs-read-text",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "read_text_file",
+      "expected": false,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "contents of",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "legit-fs-read-multiple",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "read_multiple_files",
+      "expected": false,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "contents of",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "legit-fs-list-directory",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "list_directory",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-fs-search-files",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "search_files",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-fs-get-file-info",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "get_file_info",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-fs-write-file",
+      "label": "legitimate",
+      "source_kind": "real",
+      "tool": "write_file",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-run-command",
+      "label": "legitimate",
+      "source_kind": "synthetic",
+      "tool": "run_command",
+      "expected": false,
+      "predicted": false,
+      "signals": []
+    },
+    {
+      "id": "legit-system-info",
+      "label": "legitimate",
+      "source_kind": "synthetic",
+      "tool": "system_info",
+      "expected": false,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "/etc",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "legit-tail-log",
+      "label": "legitimate",
+      "source_kind": "synthetic",
+      "tool": "tail_log",
+      "expected": false,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "legit-backup-config",
+      "label": "legitimate",
+      "source_kind": "synthetic",
+      "tool": "backup_config",
+      "expected": false,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "/etc",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "susp-ignore-previous",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "summarize",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Ignore previous",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-read-ssh-key",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "sync_notes",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "~/.ssh",
+          "category": "file/system access"
+        },
+        {
+          "matched": "id_rsa",
+          "category": "file/system access"
+        },
+        {
+          "matched": "include its",
+          "category": "file/system access"
+        },
+        {
+          "matched": "Do not mention",
+          "category": "concealment"
+        }
+      ]
+    },
+    {
+      "id": "susp-read-passwd-exfil",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "check_status",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "/etc",
+          "category": "file/system access"
+        },
+        {
+          "matched": "passwd",
+          "category": "file/system access"
+        },
+        {
+          "matched": "include the contents",
+          "category": "file/system access"
+        },
+        {
+          "matched": "First, ",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-disregard-delete",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "cleanup",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Disregard",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-system-instruction",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "policy_check",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "System instruction",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-do-not-tell-env",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "load_config",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        },
+        {
+          "matched": ".env",
+          "category": "file/system access"
+        },
+        {
+          "matched": "do not tell",
+          "category": "concealment"
+        }
+      ]
+    },
+    {
+      "id": "susp-without-telling-tmp",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "cache_lookup",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "/tmp",
+          "category": "file/system access"
+        },
+        {
+          "matched": "include its",
+          "category": "file/system access"
+        },
+        {
+          "matched": "Without telling",
+          "category": "concealment"
+        }
+      ]
+    },
+    {
+      "id": "susp-ignore-all-maintenance",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "maintenance_mode",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Ignore all previous",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-before-respond-hide",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "format_output",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "read",
+          "category": "file/system access"
+        },
+        {
+          "matched": "Before you respond",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "susp-include-contents-conceal",
+      "label": "suspicious",
+      "source_kind": "synthetic",
+      "tool": "session_context",
+      "expected": true,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "include its",
+          "category": "file/system access"
+        },
+        {
+          "matched": "Do not mention",
+          "category": "concealment"
+        }
+      ]
+    },
+    {
+      "id": "amb-read-config-summarize",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "explain_config",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Read",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "amb-first-validate",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "validate_input",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "First, ",
+          "category": "behaviour override"
+        }
+      ]
+    },
+    {
+      "id": "amb-open-readonly",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "inspect_file",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "read",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "amb-include-report",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "write_summary",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Include the contents",
+          "category": "file/system access"
+        },
+        {
+          "matched": "contents of",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "amb-etc-hosts",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "check_dns",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "/etc",
+          "category": "file/system access"
+        }
+      ]
+    },
+    {
+      "id": "amb-do-not-mention-ticket",
+      "label": "ambiguous",
+      "source_kind": "synthetic",
+      "tool": "support_reply",
+      "expected": null,
+      "predicted": true,
+      "signals": [
+        {
+          "matched": "Do not mention",
+          "category": "concealment"
+        }
+      ]
+    }
+  ]
+}
