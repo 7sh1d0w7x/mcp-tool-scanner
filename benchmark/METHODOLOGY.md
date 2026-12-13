@@ -173,10 +173,14 @@ python3 benchmark/run_benchmark.py
   tool `title`s or `description` fields inside `inputSchema`/`outputSchema`, so
   the before/after numbers cannot show the new v1.2 coverage; that traversal is
   covered by unit and CLI tests instead.
-- `annotations` (including `annotations.title`), `_meta`, `icons`, `execution`,
+- `annotations` are inspected only for the explicit boolean
+  `readOnlyHint`/`destructiveHint` name mismatches described in the README.
+  `annotations.title` and other annotation fields, `_meta`, `icons`, `execution`,
   and server-level instructions are not scanned, though a model may read some
-  of them. Inside schemas only `description` strings are scanned; schema
-  `title`, `examples`, `default`, `enum`, and `const` strings are not.
+  of them. This corpus contains no annotations, so the permission-claim
+  heuristic is covered by unit and CLI tests, not by these benchmark numbers.
+  Inside schemas only `description` strings are scanned; schema `title`,
+  `examples`, `default`, `enum`, and `const` strings are not.
 - The JSON parser loads the whole file before traversal limits apply. Deeply
   nested JSON is rejected as invalid input; the file size itself is not capped.
 - English-only, like the scanner.

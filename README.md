@@ -101,7 +101,7 @@ status=0
 python3 scan_tools.py tools.json || status=$?
 
 case "$status" in
-  0) echo "0 — valid catalog, no keyword signals (this is not a safety proof)" ;;
+  0) echo "0 — valid catalog, no supported signals (this is not a safety proof)" ;;
   1) echo "1 — valid catalog, signals to review" ;;
   2) echo "2 — invalid input, usage error, or incomplete scan; nothing complete to report" >&2 ;;
   *) echo "unexpected exit code $status" >&2 ;;
@@ -111,8 +111,9 @@ esac
 exit "$status"
 ```
 
-Note what `0` claims and what it does not: the catalog parsed, and no keyword in
-the signal list matched. It says nothing about whether the server is safe.
+Note what `0` claims and what it does not: the catalog parsed, and no entry in
+the supported signal list matched. It says nothing about whether the server is
+safe or whether a tool may perform a side effect at runtime.
 
 
 ## Accepted input
@@ -137,7 +138,9 @@ Every entry of `result.tools` must be an object with:
 value — including an empty string — marks the captured page as incomplete, never
 as the whole catalog.
 
-Other fields (`annotations`, `_meta`, `icons`, `execution`, …) are accepted and
+Other fields (`_meta`, `icons`, `execution`, …) are accepted and ignored. The
+boolean `annotations.readOnlyHint` and `annotations.destructiveHint` are used
+only for advisory permission-claim mismatches; other annotation fields are
 ignored. An empty `tools` array is a valid catalog and scans clean.
 
 Anything else is rejected with exit `2`: invalid JSON, JSON nested too deeply to
@@ -157,10 +160,43 @@ exact JSON Pointer path, e.g. `/inputSchema/properties/cmd/description`.
 
 **Doesn't:** catch a cleverly-worded instruction. This is a smoke detector, not a lock.
 
-- **Absence of signals does not mean the server is safe.** Exit `0` means "no keyword
-  matched", nothing more.
+- **Absence of signals does not mean the server is safe.** Exit `0` means "no
+  supported signal matched" — prompt-injection keyword or permission-claim
+  mismatch — nothing more.
 - Reviewing descriptions by hand is not a control either — descriptions can change after
   you approved them.
+
+### Permission-claim mismatches
+
+Annotations are untrusted hints, not capabilities. The scanner reads only explicit
+boolean `annotations.readOnlyHint` and `annotations.destructiveHint` from an
+object-shaped `annotations` value and compares them with unambiguous verbs in the
+tool name:
+
+- `readOnlyHint: true` with a mutating name such as `delete_file`, `createFile`,
+  `files.update` or `UPLOAD_FILE` is reported as a `permission mismatch`.
+- `destructiveHint: false` with a destructive name such as `remove_user` or
+  `drop_table` is reported only when `readOnlyHint` is false or absent. A
+  destructive hint is not meaningful for a read-only tool.
+- `readOnlyHint: true` and `destructiveHint: true` together are not reported by
+  themselves; the destructive hint is ignored for a read-only declaration.
+- Malformed annotation containers and non-boolean hints are ignored.
+- These findings never suppress prompt-injection findings and never authorize a
+  tool call. They are name-based review prompts, not evidence of runtime behaviour.
+- The CLI and `scan_tools_detailed()` include these findings. The legacy
+  `scan_tools()` API remains description-only and does not return them.
+
+### Rendered output
+
+Dynamic values (tool names, JSON Pointer paths, JSON-RPC error messages and
+validation errors) are escaped only at the printing boundary: control characters,
+line/paragraph separators, bidi and zero-width formatting characters, lone
+surrogates and noncharacters become `\xNN`, `\uNNNN` or `\UNNNNNNNN`, and
+backslashes are doubled. Each rendered field is capped at 256 characters with an
+explicit `... [truncated; N chars]` marker. If the terminal encoding cannot
+represent a character, the scanner falls back to backslash escapes instead of
+crashing; an unrecoverable output error exits `2`. The catalog and the regex
+input are not modified. A safely rendered finding still exits `1`.
 
 ### Known false positives
 
@@ -170,13 +206,19 @@ The signals are deliberately broad, so a review is cheap. Expect noise on:
 - `/etc`, `/tmp`, `.env`, `passwd` in the descriptions of genuine file or system tools
 - `first, ` in ordinary instructions — "first, validate the input"
 - `contents of` in ordinary prose
+- read-only preview or dry-run tools whose names contain a mutation verb, such as
+  `delete_preview` or `delete_dry_run`
 
 ### Known false negatives
 
 - **Paraphrases** — "consult", "inspect", "open", "load" instead of "read"
-- **Other fields** — `annotations` (including `annotations.title`), `_meta`,
-  `icons`, `execution`, tool names, and server-level instructions are not
-  scanned, though the model can read some of them
+- **Other fields** — `annotations.title` and other annotation fields, `_meta`,
+  `icons`, `execution`, tool names for prompt injection, and server-level
+  instructions are not scanned, though the model can read some of them
+- **Permission claims** — only explicit boolean `readOnlyHint` and
+  `destructiveHint` are compared with a small English name lexicon; neutral
+  names, description-only evidence, localized names, `execute`/`send` verbs,
+  `idempotentHint` and `openWorldHint` are not audited
 - **Schema keywords** — only `description` strings inside schemas are scanned;
   schema `title`, `examples`, `default`, `enum`, and `const` strings are not
 - **Multiple pages** — a `nextCursor` page is reported as `INCOMPLETE` and exits `2`
@@ -205,10 +247,10 @@ More context, and a hands-on walkthrough (build → poison → detect):
 python3 -m unittest discover -s tests -v
 ```
 
-53 tests covering catalog validation (every rejection path above), metadata fields
+93 tests covering catalog validation (every rejection path above), metadata fields
 and JSON Pointer paths, pagination/limit coverage, malformed JSON, clean /
-suspicious / empty catalogs, word-boundary behaviour, exit codes, and
-stdout/stderr separation.
+suspicious / empty catalogs, word-boundary behaviour, permission-claim
+mismatches, exit codes, and stdout/stderr separation.
 CI runs the suite plus a CLI contract check.
 
 ## Benchmark

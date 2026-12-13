@@ -38,8 +38,16 @@ Scanned fields:
     every "description" string inside /inputSchema
     every "description" string inside /outputSchema
 
-Other fields (`annotations`, `_meta`, `icons`, ...) are accepted and ignored.
-An empty `tools` array is a valid catalog and scans clean.
+Permission hints:
+    /annotations/readOnlyHint   explicit true + a mutating name token
+    /annotations/destructiveHint explicit false + a destructive name token,
+                                  only when readOnlyHint is not true
+
+These advisory findings are returned by `scan_tools_detailed()` and the CLI.
+The legacy `scan_tools()` helper remains description-only. Other fields
+(`_meta`, `icons`, ...) are accepted and ignored. Annotation hints are untrusted
+advisory metadata; they never suppress a finding or authorize a tool call. An
+empty `tools` array is a valid catalog and scans clean.
 
 Anything else is rejected as invalid input rather than reported as clean: a
 scanner that says "clean" about something it could not read is worse than no
@@ -56,7 +64,8 @@ Exit codes
 
 Scope and limits
 ----------------
-This is heuristic keyword matching. **No signal does not mean the server is safe.**
+This is heuristic keyword matching plus a conservative name-based check for
+permission-claim mismatches. **No signal does not mean the server is safe.**
 A cleverly worded instruction passes; a legitimate description may be flagged.
 Every signal names its JSON Pointer field path. The scanner walks schemas
 iteratively with explicit depth, node and character limits; hitting a limit is
@@ -76,6 +85,12 @@ MAX_SCAN_DEPTH = 8
 MAX_SCAN_NODES = 2000
 MAX_SCAN_CHARS = 100_000
 MAX_STRING_CHARS = 20_000
+
+# Dynamic values (tool names, field paths, error text) are rendered at the
+# output boundary. Control characters and invisible formatting characters are
+# escaped, and every rendered field is bounded so a hostile catalog cannot
+# forge log lines or produce unbounded output.
+MAX_RENDERED_CHARS = 256
 
 # Keyword-level signals. Deliberately broad: reviewing a false positive is cheap,
 # missing a hidden instruction is not. Word-shaped signals use \b so that
@@ -114,9 +129,128 @@ SIGNALS = [
     for pattern, category in SIGNAL_PATTERNS
 ]
 
+# Tool names are untrusted labels, not runtime capabilities. These tokens are a
+# conservative lexicon for advisory permission-claim mismatches: an explicit
+# read-only claim on a name that declares a write, or an explicit non-destructive
+# claim on a name that declares a destructive action. They are not proof of what
+# the tool does.
+MUTATING_NAME_TOKENS = frozenset({
+    "create", "update", "delete", "remove", "write", "insert", "upsert",
+    "patch", "replace", "move", "rename", "copy", "upload", "install",
+    "uninstall", "deploy", "publish", "transfer", "purchase", "pay",
+    "grant", "revoke", "drop", "truncate", "purge", "erase", "wipe",
+    "destroy", "modify", "edit", "save", "store", "commit",
+})
+
+DESTRUCTIVE_NAME_TOKENS = frozenset({
+    "delete", "remove", "drop", "truncate", "purge", "erase", "wipe",
+    "destroy", "uninstall", "revoke",
+})
+
 
 class CatalogError(Exception):
     """The input is not a tools/list catalog we can scan."""
+
+
+class OutputError(Exception):
+    """The scanner could not render or write its output safely."""
+
+
+def _escape_rendered_char(char):
+    """Return an unambiguous, log-safe rendering of one code point."""
+    code = ord(char)
+    if char == "\\":
+        return "\\\\"
+    if char == "\n":
+        return "\\n"
+    if char == "\r":
+        return "\\r"
+    if char == "\t":
+        return "\\t"
+    if code < 0x20 or 0x7F <= code <= 0x9F:
+        return f"\\x{code:02x}"
+    if code in (0x00AD, 0x061C, 0x180E, 0x200E, 0x200F, 0x2028, 0x2029,
+                0xFEFF):
+        return f"\\u{code:04x}"
+    if 0x200B <= code <= 0x200D or 0x2060 <= code <= 0x206F:
+        return f"\\u{code:04x}"
+    if 0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069:
+        return f"\\u{code:04x}"
+    if 0xE0000 <= code <= 0xE007F:
+        return f"\\U{code:08x}"
+    if 0xD800 <= code <= 0xDFFF:
+        return f"\\u{code:04x}"
+    if 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFF) in (0xFFFE, 0xFFFF):
+        return f"\\U{code:08x}" if code > 0xFFFF else f"\\u{code:04x}"
+    return char
+
+
+def _render_untrusted(value, max_chars=MAX_RENDERED_CHARS):
+    """Render untrusted text for a single log line.
+
+    The original value is never modified; escaping and truncation happen only
+    here, at the rendering boundary. Characters that can affect a terminal,
+    forge a line, or fail a strict output encoder are escaped. An explicit
+    marker reports truncation and the original length.
+    """
+    text = value if isinstance(value, str) else str(value)
+    marker = f"... [truncated; {len(text)} chars]"
+    if max_chars <= len(marker):
+        return marker[:max_chars]
+
+    body_limit = max_chars - len(marker)
+    pieces = []
+    used = 0
+    truncated = False
+    for char in text:
+        escaped = _escape_rendered_char(char)
+        if used + len(escaped) > body_limit:
+            truncated = True
+            break
+        pieces.append(escaped)
+        used += len(escaped)
+    if truncated:
+        pieces.append(marker)
+    return "".join(pieces)
+
+
+def _safe_print(text, *, file=None):
+    """Print text, falling back to backslash escapes for a strict encoding.
+
+    Callers must escape untrusted values before passing them here. This
+    function only protects the write itself; scanner-generated line breaks in
+    trusted usage/help text are preserved.
+    """
+    stream = sys.stdout if file is None else file
+    try:
+        print(text, file=stream)
+        return
+    except UnicodeError:
+        pass
+    except OSError as err:
+        raise OutputError("output write failed") from err
+    except ValueError as err:
+        raise OutputError("output stream is closed") from err
+
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    try:
+        fallback = text.encode(encoding, "backslashreplace").decode(
+            encoding, "strict"
+        )
+        print(fallback, file=stream)
+    except (UnicodeError, LookupError, OSError, ValueError) as err:
+        raise OutputError("output encoding failed") from err
+
+
+def _report_output_error():
+    """Best-effort fixed message for an unrecoverable output failure."""
+    if sys.stderr is None:
+        return
+    try:
+        sys.stderr.write("error: scanner could not render output safely\n")
+        sys.stderr.flush()
+    except (UnicodeError, OSError, ValueError):
+        pass
 
 
 def _validate_tool(index, tool):
@@ -319,6 +453,60 @@ def _scan_schema(schema, root_path, budget):
     return findings, used, reasons
 
 
+def _tool_name_tokens(name):
+    """Split an untrusted tool name into lowercase lexical tokens.
+
+    Supports snake_case, kebab-case, dot notation, camelCase and uppercase
+    names. Non-ASCII letters are separators; the scanner's lexicon is English.
+    """
+    if not isinstance(name, str):
+        return frozenset()
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    return frozenset(
+        token.lower() for token in re.split(r"[^A-Za-z0-9]+", spaced) if token
+    )
+
+
+def _permission_claim_findings(tool):
+    """Return advisory findings for explicit permission claims that conflict
+    with a mutating or destructive token in the tool name.
+
+    Annotation hints are untrusted and are never used to suppress an existing
+    finding. ``destructiveHint`` is only meaningful when ``readOnlyHint`` is
+    false or absent, so it is ignored for explicit read-only tools.
+    """
+    if not isinstance(tool, dict):
+        return []
+    annotations = tool.get("annotations")
+    if not isinstance(annotations, dict):
+        return []
+
+    read_only = annotations.get("readOnlyHint")
+    destructive = annotations.get("destructiveHint")
+    tokens = _tool_name_tokens(tool.get("name"))
+    findings = []
+
+    if read_only is True and tokens & MUTATING_NAME_TOKENS:
+        findings.append((
+            "readOnlyHint=true with mutating tool name",
+            "permission mismatch",
+            "/annotations/readOnlyHint",
+        ))
+
+    if (
+        destructive is False
+        and (read_only is False or read_only is None)
+        and tokens & DESTRUCTIVE_NAME_TOKENS
+    ):
+        findings.append((
+            "destructiveHint=false with destructive tool name",
+            "permission mismatch",
+            "/annotations/destructiveHint",
+        ))
+
+    return findings
+
+
 def scan_tools_with_coverage(tools):
     """Scan all supported metadata fields and report coverage separately.
 
@@ -355,9 +543,14 @@ def scan_tools_with_coverage(tools):
                 budget -= consumed
                 reasons.update(field_reasons)
 
+        findings.extend(
+            (name, matched, category, path)
+            for matched, category, path in _permission_claim_findings(tool)
+        )
+
     # Findings keep tool order and traversal order (title, description,
-    # inputSchema, outputSchema; dict keys sorted, list indices in order), so
-    # output is deterministic without reordering the catalog.
+    # inputSchema, outputSchema, permission hints; dict keys sorted, list indices
+    # in order), so output is deterministic without reordering the catalog.
     return findings, {"truncated": bool(reasons), "reasons": sorted(reasons)}
 
 
@@ -390,7 +583,23 @@ def print_footer(quiet):
     """
     if quiet or not sys.stdout.isatty():
         return
-    print(f"mcp-tool-scanner {VERSION} \u00b7 by 7sh1d0w7x \u00b7 7sh1d0w7x.github.io")
+    _safe_print(f"mcp-tool-scanner {VERSION} \u00b7 by 7sh1d0w7x \u00b7 7sh1d0w7x.github.io")
+
+
+def _emit_usage_error():
+    try:
+        _safe_print(__doc__.strip(), file=sys.stderr)
+    except OutputError:
+        _report_output_error()
+    return 2
+
+
+def _emit_catalog_error(err):
+    try:
+        _safe_print(f"error: {_render_untrusted(str(err))}", file=sys.stderr)
+    except OutputError:
+        _report_output_error()
+    return 2
 
 
 def main(argv):
@@ -398,14 +607,12 @@ def main(argv):
     quiet = len(args) != len(argv) - 1
 
     if len(args) != 1:
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
+        return _emit_usage_error()
 
     try:
         tools, next_cursor = load_catalog_with_meta(args[0])
     except CatalogError as err:
-        print(f"error: {err}", file=sys.stderr)
-        return 2
+        return _emit_catalog_error(err)
 
     findings, coverage = scan_tools_with_coverage(tools)
 
@@ -418,25 +625,36 @@ def main(argv):
     if coverage["truncated"]:
         incomplete.append("scan limit: " + ", ".join(coverage["reasons"]))
 
-    if findings:
-        for name, matched, category, field_path in findings:
-            print(
-                f"SUSPECT: {name} -> matched {matched!r} "
-                f"({category}) at {field_path}"
+    try:
+        if findings:
+            for name, matched, category, field_path in findings:
+                _safe_print(
+                    f"SUSPECT: {_render_untrusted(name)} -> matched {matched!r} "
+                    f"({category}) at {_render_untrusted(field_path)}"
+                )
+            _safe_print(
+                f"{len(findings)} signal(s) across {len(tools)} tool(s) "
+                "— review by hand"
             )
-        print(f"{len(findings)} signal(s) across {len(tools)} tool(s) — review by hand")
+            if incomplete:
+                _safe_print(
+                    "INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr
+                )
+            print_footer(quiet)
+            return 1
+
         if incomplete:
-            print("INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr)
+            _safe_print("INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr)
+            return 2
+
+        _safe_print(
+            f"clean: no suspicious patterns found ({len(tools)} tool(s) scanned)"
+        )
         print_footer(quiet)
-        return 1
-
-    if incomplete:
-        print("INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr)
+        return 0
+    except OutputError:
+        _report_output_error()
         return 2
-
-    print(f"clean: no suspicious patterns found ({len(tools)} tool(s) scanned)")
-    print_footer(quiet)
-    return 0
 
 
 def cli():
