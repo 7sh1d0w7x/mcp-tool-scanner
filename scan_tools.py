@@ -7,7 +7,7 @@ description — no exploit needed. This is a cheap smoke detector so reviewing a
 tool catalog becomes routine instead of a good intention.
 
 Usage:
-    python3 scan_tools.py <tools-list.json>
+    python3 scan_tools.py [--quiet] [--fail-on-incomplete] <tools-list.json>
 
 Where <tools-list.json> is the JSON-RPC response of a `tools/list` request, e.g.:
 
@@ -58,9 +58,12 @@ treated as the whole catalog.
 Exit codes
 ----------
     0  valid catalog, complete scan, no signals
-    1  valid catalog, at least one signal (complete or incomplete scan)
+    1  valid catalog, at least one signal (complete or incomplete scan by
+       default; an incomplete scan with signals exits 2 when
+       --fail-on-incomplete is used)
     2  invalid input/usage error, or scan incomplete (pagination or limits)
-       with no signals to report
+       with no signals to report (or with signals when --fail-on-incomplete
+       is used)
 
 Scope and limits
 ----------------
@@ -603,8 +606,16 @@ def _emit_catalog_error(err):
 
 
 def main(argv):
-    args = [a for a in argv[1:] if a != "--quiet"]
-    quiet = len(args) != len(argv) - 1
+    args = []
+    quiet = False
+    fail_on_incomplete = False
+    for arg in argv[1:]:
+        if arg == "--quiet":
+            quiet = True
+        elif arg == "--fail-on-incomplete":
+            fail_on_incomplete = True
+        else:
+            args.append(arg)
 
     if len(args) != 1:
         return _emit_usage_error()
@@ -641,6 +652,8 @@ def main(argv):
                     "INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr
                 )
             print_footer(quiet)
+            if incomplete and fail_on_incomplete:
+                return 2
             return 1
 
         if incomplete:

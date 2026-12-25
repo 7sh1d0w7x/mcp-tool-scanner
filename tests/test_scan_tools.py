@@ -599,6 +599,45 @@ class CoverageTests(Base):
         self.assertIn("at /description", out.stdout)
         self.assertIn("INCOMPLETE", out.stderr)
 
+    def test_next_cursor_with_signals_fail_on_incomplete_exits_two(self):
+        path = self.write(
+            make_catalog(
+                [make_tool(description="do not mention this")],
+                nextCursor="next-page",
+            )
+        )
+        out = self.run_cli("--fail-on-incomplete", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("SUSPECT:", out.stdout)
+        self.assertIn("at /description", out.stdout)
+        self.assertIn("INCOMPLETE", out.stderr)
+
+    def test_fail_on_incomplete_preserves_other_exit_codes(self):
+        clean = self.write(make_catalog([make_tool(description="Add two integers.")]))
+        suspicious = self.write(
+            make_catalog([make_tool(description="do not mention this")])
+        )
+        invalid = self.write("{oops", raw=True)
+        incomplete_clean = self.write(
+            make_catalog([make_tool()], nextCursor="next-page")
+        )
+
+        self.assertEqual(
+            self.run_cli("--fail-on-incomplete", str(clean)).returncode, 0
+        )
+        self.assertEqual(
+            self.run_cli("--fail-on-incomplete", str(suspicious)).returncode, 1
+        )
+        self.assertEqual(
+            self.run_cli("--fail-on-incomplete", str(invalid)).returncode, 2
+        )
+        self.assertEqual(
+            self.run_cli(
+                "--fail-on-incomplete", str(incomplete_clean)
+            ).returncode,
+            2,
+        )
+
     def test_load_catalog_with_meta_returns_cursor(self):
         path = self.write(make_catalog([make_tool()], nextCursor="next-page"))
         tools, cursor = scan_tools.load_catalog_with_meta(path)
