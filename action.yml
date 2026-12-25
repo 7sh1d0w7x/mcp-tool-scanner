@@ -16,12 +16,39 @@ runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        MCP_SCANNER_ACTION_PATH: ${{ github.action_path }}
+        MCP_SCANNER_CATALOG: ${{ inputs.catalog }}
+        MCP_SCANNER_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
       run: |
         set -euo pipefail
-        python3 -m pip install --user --quiet "${{ github.action_path }}"
+
+        python3 -m pip install --user --quiet "$MCP_SCANNER_ACTION_PATH"
         export PATH="$HOME/.local/bin:$PATH"
-        if [ "${{ inputs.fail-on-findings }}" = "false" ]; then
-          mcp-scan "${{ inputs.catalog }}" || true
+
+        case "${MCP_SCANNER_FAIL_ON_FINDINGS:-}" in
+          true|false) ;;
+          *)
+            printf 'mcp-tool-scanner: invalid fail-on-findings value: %s (expected true or false)\n' "${MCP_SCANNER_FAIL_ON_FINDINGS:-}" >&2
+            exit 2
+            ;;
+        esac
+
+        catalog="$MCP_SCANNER_CATALOG"
+        case "$catalog" in
+          -*) catalog="./$catalog" ;;
+        esac
+
+        if [ "$MCP_SCANNER_FAIL_ON_FINDINGS" = "false" ]; then
+          if mcp-scan --fail-on-incomplete "$catalog"; then
+            status=0
+          else
+            status=$?
+          fi
+          if [ "$status" -eq 1 ]; then
+            exit 0
+          fi
+          exit "$status"
         else
-          mcp-scan "${{ inputs.catalog }}"
+          mcp-scan --fail-on-incomplete "$catalog"
         fi
