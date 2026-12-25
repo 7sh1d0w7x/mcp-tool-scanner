@@ -10,6 +10,18 @@ Versioning: [SemVer](https://semver.org/).
 ### Added
 - GitHub release workflow: pushing a `v*` tag builds the sdist and wheel, then
   creates or updates the release with both artifacts.
+- Opt-in `--fail-on-incomplete` CLI flag that returns exit 2 for incomplete
+  scans with findings; the default CLI exit-code contract is unchanged.
+
+### Changed
+- Raised the minimum supported Python version from 3.9 to 3.11, aligning the
+  declared policy with maintained upstream runtimes and CI.
+
+### Fixed
+- Composite action no longer masks scanner operational failures (exit 2) or
+  unexpected exit codes when `fail-on-findings: false`; findings exit 1 remains
+  allowed in that mode. The action passes `--fail-on-incomplete`, so incomplete
+  scans with findings fail as exit 2 in both modes.
 
 ## [0.1.0] - 2026-11-09
 

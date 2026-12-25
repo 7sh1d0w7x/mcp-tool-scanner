@@ -19,7 +19,7 @@ def add(a: int, b: int) -> int:
 That text is served to the client verbatim. This script flags the obvious cases
 so that reviewing a tool catalog becomes a routine command instead of a good intention.
 
-**No dependencies** — Python 3.9+ standard library only.
+**No dependencies** — Python 3.11+ standard library only.
 
 ## Install
 
@@ -75,20 +75,31 @@ A composite action installs the scanner and fails the step when signals are foun
     catalog: tools.json
 ```
 
-`fail-on-findings: false` reports without failing. Pin a tag once the action
-ships in one.
+`fail-on-findings: false` allows clean scans (exit `0`) and completed scans
+with findings (exit `1`) to succeed. Operational failures (exit `2`, such as
+invalid input or any incomplete scan) and unexpected non-zero exits still fail
+the step. The action passes `--fail-on-incomplete` to the scanner so incomplete
+scans fail even when findings are present; without that flag the scanner keeps
+its documented default exit-code contract. Pin a tag once the action ships in
+one.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Valid catalog, complete scan, no signals |
-| `1` | Valid catalog, at least one signal (complete or incomplete scan) |
-| `2` | Invalid input/usage error, or incomplete scan (pagination/limits) with no signals — message on stderr |
+| `1` | Valid catalog, at least one signal (complete or incomplete scan by default) |
+| `2` | Invalid input/usage error, incomplete scan with no signals, or incomplete scan with signals when `--fail-on-incomplete` is used — message on stderr |
 
 The three states are separate on purpose. A catalog the tool could not read, or
 could not finish scanning, is **never** reported as clean: `0` means "we read the
 whole captured catalog and found nothing", not "we gave up quietly".
+
+By default an incomplete scan that also contains findings exits `1`, the same as
+a complete findings scan. `--fail-on-incomplete` is an opt-in flag that makes
+any incomplete scan exit `2` even after findings are printed, so CI consumers
+can fail closed; without the flag the default exit codes above are unchanged.
+The composite action passes this flag.
 
 Do not use `scanner && ok || bad`: that collapses exit `2` (nothing was scanned)
 into the same branch as `1` (signals found). Run the scanner once, keep the code,

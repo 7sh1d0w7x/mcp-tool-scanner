@@ -7,7 +7,7 @@ name = "mcp-tool-scanner"
 version = "0.1.0"
 description = "Flags hidden instructions in MCP tool descriptions before an agent reads them."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Raul B." }]
 keywords = ["mcp", "security", "prompt-injection", "llm", "static-analysis"]
