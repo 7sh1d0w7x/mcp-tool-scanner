@@ -153,7 +153,7 @@ corpus and scanner produce byte-identical JSON.
 python3 benchmark/run_benchmark.py
 ```
 
-- Python 3.9+ standard library only; no network, no MCP server, no tool
+- Python 3.11+ standard library only; no network, no MCP server, no tool
   execution.
 - Reads only `benchmark/corpus/cases.json`; writes only the results file.
 - The runner imports `scan_tools.py` in-process, so the measured version is the
