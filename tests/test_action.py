@@ -323,6 +323,30 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertIn("dist/*.tar.gz", upload_step)
         self.assertIn('"dist/$CHECKSUM_FILE"', upload_step)
 
+    def test_release_verifies_artifacts_before_upload(self):
+        test_index = self.build.index("python -m unittest discover -s tests -v")
+        build_index = self.build.index("python -m build")
+        verify_index = self.build.index("Verify release artifacts")
+        upload_index = self.build.index("Upload build artifacts")
+        self.assertLess(test_index, build_index)
+        self.assertLess(build_index, verify_index)
+        self.assertLess(verify_index, upload_index)
+
+        verify_step = self.find_step(self.build, "Verify release artifacts")
+        for token in (
+            "python3 scripts/verify_release_artifacts.py",
+            '--dist-dir "$DIST_DIR"',
+            '--tag "$GITHUB_REF_NAME"',
+            "--pyproject pyproject.toml",
+            '--work-dir "$RUNNER_TEMP"',
+        ):
+            self.assertIn(token, verify_step)
+        upload_step = self.find_step(self.build, "Upload build artifacts")
+        self.assertIn("if-no-files-found: error", upload_step)
+        self.assertNotIn("if: always()", self.release)
+        self.assertNotIn("continue-on-error", self.release)
+        self.assertIn('sha256sum -c "$CHECKSUM_FILE"', self.publish)
+
     def test_release_removes_mutable_asset_replacement(self):
         self.assertNotIn("--clobber", self.release)
         self.assertNotIn("--force", self.release)

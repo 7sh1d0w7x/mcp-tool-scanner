@@ -8,8 +8,12 @@ Versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- GitHub release workflow: pushing a `v*` tag builds the sdist and wheel, then
-  creates or updates the release with both artifacts.
+- GitHub release workflow: pushing a `v*` tag builds the sdist and wheel in a
+  read-only job, verifies the tag matches the package version and smoke-tests
+  both distributions in isolated temporary environments, writes `SHA256SUMS`,
+  verifies the downloaded artifacts in a separate publish job, and publishes
+  through a draft release. Checksums are integrity metadata, not a publisher
+  signature.
 - Opt-in `--fail-on-incomplete` CLI flag that returns exit 2 for incomplete
   scans with findings; the default CLI exit-code contract is unchanged.
 
