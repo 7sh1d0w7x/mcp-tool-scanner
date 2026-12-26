@@ -25,7 +25,8 @@ Versioning: [SemVer](https://semver.org/).
   publish job has `contents: write`), and disable persisted checkout
   credentials. Release build tooling is pinned (`build==1.6.1`), package builds
   pin `setuptools==83.0.0`, and the composite action installs the local package
-  with `--no-deps`.
+  with `--no-deps`. README install and action examples recommend pinning a
+  reviewed commit instead of tracking `@main`.
 
 ### Fixed
 - Composite action no longer masks scanner operational failures (exit 2) or

@@ -377,6 +377,25 @@ class WorkflowSecurityTests(unittest.TestCase):
         )
         self.assertNotIn("--no-build-isolation", script)
 
+    def test_consumer_references_are_pinned(self):
+        readme = README.read_text(encoding="utf-8")
+        self.assertNotIn("mcp-tool-scanner@main", readme)
+        action_refs = re.findall(
+            r"uses:\s*7sh1d0w7x/mcp-tool-scanner@([^\s]+)", readme
+        )
+        self.assertEqual(len(action_refs), 1)
+        self.assertRegex(action_refs[0], r"^[0-9a-f]{40}$")
+        install_refs = re.findall(
+            r'git\+https://github\.com/7sh1d0w7x/mcp-tool-scanner@([^\s"<]+)',
+            readme,
+        )
+        self.assertTrue(install_refs)
+        for ref in install_refs:
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+        self.assertIn("full commit SHA", readme)
+        self.assertIn("not a publisher signature", readme)
+
+
 class ActionShellTests(unittest.TestCase):
     def setUp(self):
         self.bash = shutil.which("bash")

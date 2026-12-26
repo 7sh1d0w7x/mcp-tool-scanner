@@ -23,12 +23,21 @@ so that reviewing a tool catalog becomes a routine command instead of a good int
 
 ## Install
 
+Pin a reviewed commit (or a release tag) instead of tracking the default branch:
+
 ```bash
-pipx install git+https://github.com/7sh1d0w7x/mcp-tool-scanner
+pipx install "git+https://github.com/7sh1d0w7x/mcp-tool-scanner@72f91ff8e56992072d111807e6c4e561832641ce"
 mcp-scan tools.json
 ```
 
 Or without installing: `python3 scan_tools.py tools.json` — same file, standard library only.
+
+The currently published `v0.1.0` release predates the composite action and the
+release artifact verification; until a new release is cut, pin a reviewed full
+commit SHA as shown above. The hardened release workflow publishes a
+`SHA256SUMS` file with its artifacts. It provides an integrity check for
+downloaded artifacts; it is not a publisher signature, and builds are not claimed
+to be reproducible.
 
 ## Usage
 
@@ -68,9 +77,14 @@ clean: no suspicious patterns found (2 tool(s) scanned)
 ### In CI
 
 A composite action installs the scanner and fails the step when signals are found.
+Pin the action to a reviewed full commit SHA (or an immutable release tag once one
+contains the action); `@main` is mutable. This action hardening and release
+workflow are development changes on `main`, not yet part of a tagged release;
+the `v0.1.0` tag predates the composite action, so the example below pins a full
+commit SHA:
 
 ```yaml
-- uses: 7sh1d0w7x/mcp-tool-scanner@main
+- uses: 7sh1d0w7x/mcp-tool-scanner@72f91ff8e56992072d111807e6c4e561832641ce
   with:
     catalog: tools.json
 ```
@@ -80,8 +94,7 @@ with findings (exit `1`) to succeed. Operational failures (exit `2`, such as
 invalid input or any incomplete scan) and unexpected non-zero exits still fail
 the step. The action passes `--fail-on-incomplete` to the scanner so incomplete
 scans fail even when findings are present; without that flag the scanner keeps
-its documented default exit-code contract. Pin a tag once the action ships in
-one.
+its documented default exit-code contract.
 
 ## Exit codes
 
@@ -258,7 +271,7 @@ More context, and a hands-on walkthrough (build → poison → detect):
 python3 -m unittest discover -s tests -v
 ```
 
-93 tests covering catalog validation (every rejection path above), metadata fields
+The suite covers catalog validation (every rejection path above), metadata fields
 and JSON Pointer paths, pagination/limit coverage, malformed JSON, clean /
 suspicious / empty catalogs, word-boundary behaviour, permission-claim
 mismatches, exit codes, and stdout/stderr separation.
