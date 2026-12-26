@@ -16,6 +16,12 @@ Versioning: [SemVer](https://semver.org/).
 ### Changed
 - Raised the minimum supported Python version from 3.9 to 3.11, aligning the
   declared policy with maintained upstream runtimes and CI.
+- CI and release workflows pin external Actions to verified commit SHAs, declare
+  least-privilege permissions (`contents: read` by default; only the release
+  publish job has `contents: write`), and disable persisted checkout
+  credentials. Release build tooling is pinned (`build==1.6.1`), package builds
+  pin `setuptools==83.0.0`, and the composite action installs the local package
+  with `--no-deps`.
 
 ### Fixed
 - Composite action no longer masks scanner operational failures (exit 2) or

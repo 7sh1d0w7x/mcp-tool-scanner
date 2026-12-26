@@ -31,7 +31,7 @@ runs:
             ;;
         esac
 
-        if ! python3 -m pip install --user --quiet "$MCP_SCANNER_ACTION_PATH"; then
+        if ! python3 -m pip install --user --quiet --no-deps "$MCP_SCANNER_ACTION_PATH"; then
           printf 'mcp-tool-scanner: failed to install the action package\n' >&2
           exit 2
         fi

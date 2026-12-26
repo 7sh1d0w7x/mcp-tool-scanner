@@ -174,6 +174,185 @@ class ActionDefinitionTests(unittest.TestCase):
         self.assertIn("--fail-on-incomplete", script)
 
 
+class WorkflowSecurityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ci = CI_WORKFLOW.read_text(encoding="utf-8")
+        cls.release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        cls.release_jobs = {
+            name: get_job_block(cls.release, name)
+            for name in get_job_names(cls.release)
+        }
+        cls.build = cls.release_jobs["build"]
+        cls.publish = cls.release_jobs["publish"]
+
+    def find_step(self, job_text, needle):
+        matches = [step for step in get_steps(job_text) if needle in step]
+        self.assertEqual(len(matches), 1, f"expected one step with {needle!r}")
+        return matches[0]
+
+    def test_external_actions_are_pinned_to_verified_commits_with_comments(self):
+        expected = {
+            "actions/checkout": (CHECKOUT_SHA, CHECKOUT_VERSION),
+            "actions/setup-python": (SETUP_PYTHON_SHA, SETUP_PYTHON_VERSION),
+            "actions/upload-artifact": (
+                UPLOAD_ARTIFACT_SHA,
+                UPLOAD_ARTIFACT_VERSION,
+            ),
+            "actions/download-artifact": (
+                DOWNLOAD_ARTIFACT_SHA,
+                DOWNLOAD_ARTIFACT_VERSION,
+            ),
+        }
+        expected_actions = {
+            CI_WORKFLOW: {"actions/checkout", "actions/setup-python"},
+            RELEASE_WORKFLOW: set(expected),
+        }
+        expected_counts = {CI_WORKFLOW: 2, RELEASE_WORKFLOW: 4}
+        for path in (CI_WORKFLOW, RELEASE_WORKFLOW):
+            text = path.read_text(encoding="utf-8")
+            uses = [
+                line.strip()
+                for line in text.splitlines()
+                if "uses:" in line and not line.strip().endswith("uses: ./")
+            ]
+            self.assertEqual(
+                len(uses), expected_counts[path], f"{path.name}: action count"
+            )
+            seen = set()
+            for line in uses:
+                match = re.fullmatch(
+                    r"(?:-\s+)?uses:\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@([0-9a-f]{40})\s+#\s+(.+)",
+                    line,
+                )
+                self.assertIsNotNone(
+                    match, f"{path.name}: unpinned or uncommented: {line}"
+                )
+                action, sha, comment = match.groups()
+                self.assertIn(action, expected, f"{path.name}: unexpected {action}")
+                expected_sha, expected_comment = expected[action]
+                self.assertEqual(sha, expected_sha, f"{path.name}: {action} SHA")
+                self.assertEqual(
+                    comment, expected_comment, f"{path.name}: {action} comment"
+                )
+                seen.add(action)
+            self.assertEqual(seen, expected_actions[path])
+        self.assertIn("      - name: Action smoke test\n        uses: ./\n", self.ci)
+
+    def test_workflow_permissions_are_least_privilege(self):
+        self.assertEqual(self.ci.count("permissions:"), 1)
+        self.assertEqual(get_top_level_permissions(self.ci), {"contents": "read"})
+        self.assertNotIn("write", self.ci)
+        self.assertNotIn("id-token", self.ci)
+
+        self.assertEqual(self.release.count("permissions:"), 3)
+        self.assertEqual(get_top_level_permissions(self.release), {"contents": "read"})
+        self.assertEqual(get_job_permissions(self.build), {"contents": "read"})
+        self.assertEqual(get_job_permissions(self.publish), {"contents": "write"})
+        self.assertNotIn("contents: write", self.ci)
+        self.assertNotIn("contents: write", self.build)
+        self.assertNotIn("id-token", self.release)
+        self.assertNotIn("attestations", self.release)
+        self.assertNotIn("packages", self.release)
+        self.assertIn("    needs: build\n", self.publish)
+
+    def test_checkouts_do_not_persist_credentials(self):
+        pattern = (
+            rf"uses: actions/checkout@{CHECKOUT_SHA} # {re.escape(CHECKOUT_VERSION)}"
+            r"\n\s+with:\n\s+persist-credentials: false"
+        )
+        for name, text in (("ci.yml", self.ci), ("release.yml", self.release)):
+            with self.subTest(workflow=name):
+                self.assertRegex(text, pattern)
+                self.assertEqual(text.count("actions/checkout@"), 1)
+        self.assertNotIn("actions/checkout", self.publish)
+
+    def test_triggers_and_python_runtime_policy_are_preserved(self):
+        self.assertIn("  push:\n    branches: [main]\n  pull_request:", self.ci)
+        self.assertIn('  push:\n    tags: ["v*"]', self.release)
+        self.assertNotIn("workflow_dispatch:", self.ci + self.release)
+        self.assertEqual(self.ci.count('python-version: "3.11"'), 1)
+        self.assertEqual(self.release.count('python-version: "3.11"'), 1)
+
+    def test_ci_preserves_existing_test_contract(self):
+        self.assertIn("python -m unittest discover -s tests -v", self.ci)
+        self.assertIn("python3 scan_tools.py examples/tools-clean.json", self.ci)
+        self.assertIn("python3 scan_tools.py examples/tools-poisoned.json", self.ci)
+        self.assertIn("echo '{}' > /tmp/not-a-catalog.json", self.ci)
+        self.assertIn("uses: ./", self.ci)
+        self.assertIn("catalog: examples/tools-clean.json", self.ci)
+
+    def test_release_pipeline_separates_build_and_publish(self):
+        self.assertEqual(get_job_names(self.release), ["build", "publish"])
+        self.assertIn("    needs: build\n", self.publish)
+        self.assertNotIn("actions/checkout", self.publish)
+        self.assertIn("actions/checkout@", self.build)
+
+        for command in (
+            "python -m unittest discover -s tests -v",
+            'python -m pip install --only-binary=:all: "build==1.6.1"',
+            "python -m build",
+            'sha256sum *.whl *.tar.gz > "$CHECKSUM_FILE"',
+        ):
+            self.assertIn(command, self.build)
+        self.assertIn("name: release-dist", self.build)
+        self.assertIn("path: dist/", self.build)
+        self.assertIn("if-no-files-found: error", self.build)
+
+        self.assertIn("name: release-dist", self.publish)
+        self.assertIn("digest-mismatch: error", self.publish)
+        self.assertIn('sha256sum -c "$CHECKSUM_FILE"', self.publish)
+        self.assertIn('test -f "dist/$CHECKSUM_FILE"', self.publish)
+        self.assertIn("--draft", self.publish)
+        self.assertIn("--verify-tag", self.publish)
+        self.assertIn('gh release edit "$tag" --draft=false', self.publish)
+        self.assertIn("GH_REPO: ${{ github.repository }}", self.publish)
+        self.assertEqual(self.publish.count("GH_TOKEN: ${{ github.token }}"), 1)
+        self.assertNotIn("GH_TOKEN", self.build)
+
+        verify_index = self.publish.index('sha256sum -c "$CHECKSUM_FILE"')
+        create_index = self.publish.index('gh release create "$tag"')
+        upload_index = self.publish.index('gh release upload "$tag"')
+        edit_index = self.publish.index('gh release edit "$tag" --draft=false')
+        self.assertLess(verify_index, create_index)
+        self.assertLess(create_index, upload_index)
+        self.assertLess(upload_index, edit_index)
+
+        upload_step = self.find_step(self.publish, "gh release upload")
+        self.assertIn("dist/*.whl", upload_step)
+        self.assertIn("dist/*.tar.gz", upload_step)
+        self.assertIn('"dist/$CHECKSUM_FILE"', upload_step)
+
+    def test_release_removes_mutable_asset_replacement(self):
+        self.assertNotIn("--clobber", self.release)
+        self.assertNotIn("--force", self.release)
+        self.assertNotIn("--upgrade build", self.release)
+        self.assertIn("refusing to modify it", self.publish)
+        self.assertEqual(self.release.count("gh release upload"), 1)
+        self.assertNotIn("continue-on-error", self.release)
+        self.assertNotIn("|| true", self.release)
+        self.assertIn("set -euo pipefail", self.build)
+        self.assertIn("set -euo pipefail", self.publish)
+
+    def test_package_installation_constraints_are_pinned(self):
+        with PYPROJECT.open("rb") as fh:
+            pyproject = tomllib.load(fh)
+        self.assertEqual(
+            pyproject["build-system"]["requires"],
+            [f"setuptools=={SETUPTOOLS_VERSION}"],
+        )
+        self.assertEqual(
+            pyproject["build-system"]["build-backend"], "setuptools.build_meta"
+        )
+        self.assertIn(f'build=={BUILD_TOOL_VERSION}', self.release)
+        self.assertIn("--only-binary=:all:", self.release)
+        script = extract_action_script(ACTION.read_text(encoding="utf-8"))
+        self.assertIn(
+            'python3 -m pip install --user --quiet --no-deps "$MCP_SCANNER_ACTION_PATH"',
+            script,
+        )
+        self.assertNotIn("--no-build-isolation", script)
+
 class ActionShellTests(unittest.TestCase):
     def setUp(self):
         self.bash = shutil.which("bash")
@@ -271,6 +450,15 @@ class ActionShellTests(unittest.TestCase):
                 )
                 self.assertEqual(result.stderr, "")
         pip_args = self.pip_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(pip_args[-1], str(ROOT))
+
+    def test_action_pip_install_does_not_resolve_runtime_dependencies(self):
+        self.write_catalog("clean.json")
+        result = self.run_action("clean.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pip_args = self.pip_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--no-deps", pip_args)
+        self.assertIn("--quiet", pip_args)
         self.assertEqual(pip_args[-1], str(ROOT))
 
     def test_findings_exit_one_and_false_suppresses_findings(self):
