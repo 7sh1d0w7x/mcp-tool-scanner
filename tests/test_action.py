@@ -1,17 +1,128 @@
-"""Regression tests for the composite action shell boundary in action.yml."""
+"""Regression tests for the composite action and GitHub Actions workflows."""
 
 import json
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION = ROOT / "action.yml"
 SCANNER = ROOT / "scan_tools.py"
+CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
+RELEASE_WORKFLOW = ROOT / ".github/workflows/release.yml"
+README = ROOT / "README.md"
+PYPROJECT = ROOT / "pyproject.toml"
+
+CHECKOUT_SHA = "11d5960a326750d5838078e36cf38b85af677262"
+CHECKOUT_VERSION = "v4.4.0"
+SETUP_PYTHON_SHA = "a26af69be951a213d495a4c3e4e4022e16d87065"
+SETUP_PYTHON_VERSION = "v5.6.0"
+UPLOAD_ARTIFACT_SHA = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+UPLOAD_ARTIFACT_VERSION = "v7.0.2"
+DOWNLOAD_ARTIFACT_SHA = "9000827ccba6bdab643e8b6fd33ac0654aef8333"
+DOWNLOAD_ARTIFACT_VERSION = "v8.0.2"
+BUILD_TOOL_VERSION = "1.6.1"
+SETUPTOOLS_VERSION = "83.0.0"
+CHECKSUM_FILE = "SHA256SUMS"
+
+
+def get_job_names(text):
+    """Return top-level job names from the workflow's jobs block."""
+    names = []
+    in_jobs = False
+    for line in text.splitlines():
+        if line == "jobs:":
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line.startswith(" "):
+            break
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if match:
+            names.append(match.group(1))
+    return names
+
+
+def get_job_block(text, job_name):
+    """Return one job's indented YAML block as text."""
+    lines = text.splitlines()
+    start = None
+    end = len(lines)
+    in_jobs = False
+    for index, line in enumerate(lines):
+        if line == "jobs:":
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if match:
+            if start is not None:
+                end = index
+                break
+            if match.group(1) == job_name:
+                start = index
+        elif start is not None and line and not line.startswith(" "):
+            end = index
+            break
+    if start is None:
+        raise AssertionError(f"job not found: {job_name}")
+    return "\n".join(lines[start:end])
+
+
+def get_steps(job_text):
+    """Return the step blocks under a job as text, without requiring PyYAML."""
+    steps = []
+    current = None
+    for line in job_text.splitlines():
+        if re.match(r"^      - ", line):
+            if current is not None:
+                steps.append("\n".join(current).rstrip())
+            current = [line]
+        elif current is not None:
+            if not line.strip() or line.startswith("        "):
+                current.append(line)
+            else:
+                steps.append("\n".join(current).rstrip())
+                current = None
+    if current is not None:
+        steps.append("\n".join(current).rstrip())
+    return steps
+
+
+def parse_permissions_block(block):
+    permissions = {}
+    for line in block.splitlines():
+        match = re.match(r"^([A-Za-z-]+):\s*([A-Za-z-]+)\s*$", line.strip())
+        if match:
+            permissions[match.group(1)] = match.group(2)
+    return permissions
+
+
+def get_top_level_permissions(text):
+    match = re.search(
+        r"(?m)^permissions:\n((?:  [A-Za-z-]+: [A-Za-z-]+\n?)+)", text
+    )
+    if match is None:
+        return {}
+    return parse_permissions_block(match.group(1))
+
+
+def get_job_permissions(job_text):
+    match = re.search(
+        r"(?m)^    permissions:\n((?:      [A-Za-z-]+: [A-Za-z-]+\n?)+)",
+        job_text,
+    )
+    if match is None:
+        return {}
+    return parse_permissions_block(match.group(1))
 
 
 def extract_action_script(text):
@@ -79,11 +190,13 @@ class ActionShellTests(unittest.TestCase):
         self.bin = self.temp / "bin"
         self.bin.mkdir()
         self.pip_log = self.temp / "pip.log"
+        self.scan_log = self.temp / "scan.log"
 
         python_stub = self.bin / "python3"
         python_stub.write_text(
             "#!/usr/bin/env bash\n"
-            "printf '%s\\n' \"$@\" > \"$MTS_PIP_LOG\"\n",
+            "printf '%s\\n' \"$@\" > \"$MTS_PIP_LOG\"\n"
+            "exit \"${MTS_PIP_EXIT:-0}\"\n",
             encoding="utf-8",
         )
         python_stub.chmod(0o755)
@@ -91,6 +204,7 @@ class ActionShellTests(unittest.TestCase):
         scan_stub = self.home / ".local" / "bin" / "mcp-scan"
         scan_stub.write_text(
             "#!/usr/bin/env bash\n"
+            f"printf '%s\\n' \"$*\" >> {shlex.quote(str(self.scan_log))}\n"
             f"exec {shlex.quote(sys.executable)} -B "
             f"{shlex.quote(str(SCANNER))} \"$@\"\n",
             encoding="utf-8",
@@ -123,11 +237,13 @@ class ActionShellTests(unittest.TestCase):
         fail_on_findings="true",
         action_path=None,
         cwd=None,
+        pip_exit=0,
     ):
         env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "MTS_PIP_LOG": str(self.pip_log),
+            "MTS_PIP_EXIT": str(pip_exit),
             "MCP_SCANNER_ACTION_PATH": str(
                 action_path if action_path is not None else ROOT
             ),
@@ -234,6 +350,33 @@ class ActionShellTests(unittest.TestCase):
                 result = self.run_action("clean.json", value)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("invalid fail-on-findings value", result.stderr)
+
+    def test_invalid_boolean_never_invokes_pip_or_scanner(self):
+        self.write_catalog("clean.json")
+        for value in ("", "maybe", "False", "0"):
+            with self.subTest(value=value):
+                result = self.run_action("clean.json", value)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("invalid fail-on-findings value", result.stderr)
+                self.assertFalse(self.pip_log.exists(), "pip ran for invalid input")
+                self.assertFalse(self.scan_log.exists(), "scanner ran for invalid input")
+
+    def test_package_installation_failure_is_exit_two_in_both_modes(self):
+        self.write_catalog("clean.json")
+        for mode in ("true", "false"):
+            for pip_exit in (1, 7):
+                with self.subTest(mode=mode, pip_exit=pip_exit):
+                    self.pip_log.unlink(missing_ok=True)
+                    self.scan_log.unlink(missing_ok=True)
+                    result = self.run_action(
+                        "clean.json", mode, pip_exit=pip_exit
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(
+                        "failed to install the action package", result.stderr
+                    )
+                    self.assertTrue(self.pip_log.exists())
+                    self.assertFalse(self.scan_log.exists())
 
     def test_shell_metacharacters_in_action_path_are_data(self):
         self.write_catalog("clean.json")

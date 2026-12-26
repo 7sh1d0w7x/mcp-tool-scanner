@@ -23,9 +23,6 @@ runs:
       run: |
         set -euo pipefail
 
-        python3 -m pip install --user --quiet "$MCP_SCANNER_ACTION_PATH"
-        export PATH="$HOME/.local/bin:$PATH"
-
         case "${MCP_SCANNER_FAIL_ON_FINDINGS:-}" in
           true|false) ;;
           *)
@@ -33,6 +30,12 @@ runs:
             exit 2
             ;;
         esac
+
+        if ! python3 -m pip install --user --quiet "$MCP_SCANNER_ACTION_PATH"; then
+          printf 'mcp-tool-scanner: failed to install the action package\n' >&2
+          exit 2
+        fi
+        export PATH="$HOME/.local/bin:$PATH"
 
         catalog="$MCP_SCANNER_CATALOG"
         case "$catalog" in

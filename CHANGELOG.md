@@ -21,7 +21,9 @@ Versioning: [SemVer](https://semver.org/).
 - Composite action no longer masks scanner operational failures (exit 2) or
   unexpected exit codes when `fail-on-findings: false`; findings exit 1 remains
   allowed in that mode. The action passes `--fail-on-incomplete`, so incomplete
-  scans with findings fail as exit 2 in both modes.
+  scans with findings fail as exit 2 in both modes. `fail-on-findings` is
+  validated before installing the local package, so invalid values exit 2
+  without invoking pip, and package installation failures exit 2 in both modes.
 
 ## [0.1.0] - 2026-11-09
 
