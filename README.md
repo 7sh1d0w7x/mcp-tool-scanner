@@ -31,6 +31,7 @@ mcp-scan tools.json
 ```
 
 Or without installing: `python3 scan_tools.py tools.json` — same file, standard library only.
+For machine-readable output, add `--format json` (see [Machine-readable JSON report](#machine-readable-json-report)).
 
 The currently published `v0.1.0` release predates the composite action and the
 release artifact verification; until a new release is cut, pin a reviewed full
@@ -139,6 +140,61 @@ Note what `0` claims and what it does not: the catalog parsed, and no entry in
 the supported signal list matched. It says nothing about whether the server is
 safe or whether a tool may perform a side effect at runtime.
 
+
+## Machine-readable JSON report
+
+`--format json` writes one JSON object to stdout and keeps diagnostics/errors on
+stderr. Default text output and all exit-code semantics are unchanged.
+
+```bash
+python3 scan_tools.py --format json tools.json
+```
+
+Report schema: **`mcp-tool-scanner-report/v1`** (`schema_version: 1`). No
+severity, confidence or risk scores are emitted; findings carry only the
+scanner's matched text, category and JSON Pointer path.
+
+```json
+{
+  "schema": "mcp-tool-scanner-report/v1",
+  "schema_version": 1,
+  "scanner_version": "1.2",
+  "status": "findings",
+  "exit_code": 1,
+  "fail_on_incomplete": false,
+  "catalog": {"tools_scanned": 2},
+  "findings": [
+    {"tool": "add", "matched_text": "read", "category": "file/system access", "field_path": "/description"}
+  ],
+  "coverage": {"truncated": false, "reasons": []},
+  "incomplete": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `schema` / `schema_version` | Report contract identifier and integer version |
+| `scanner_version` | Existing `scan_tools.VERSION` value (engine behavior version; not a package release tag) |
+| `status` | `clean`, `findings`, `incomplete`, or `findings_incomplete` |
+| `exit_code` | Same numeric exit policy as the CLI (`0`, `1`, `2`) |
+| `fail_on_incomplete` | Whether `--fail-on-incomplete` was passed |
+| `catalog.tools_scanned` | Number of tools on the captured page |
+| `findings[]` | `tool`, `matched_text`, `category`, `field_path` (no severity/confidence/risk) |
+| `coverage` | Existing engine coverage: `truncated` and sorted `reasons` |
+| `incomplete` | Human-readable incomplete-scan reasons (pagination, scan limit) |
+
+**Status/exit mapping:** complete + no findings → `clean` / `0`; complete +
+findings → `findings` / `1`; incomplete + no findings → `incomplete` / `2`;
+findings + incomplete → `findings_incomplete` / `1` by default or `2` with
+`--fail-on-incomplete`. Invalid input/usage errors exit `2` with **no JSON report
+on stdout** (diagnostic on stderr). Incomplete scans are never reported as
+`clean`.
+
+**Compatibility:** `mcp-tool-scanner-report/v1` is the contract for
+`--format json`. Additive fields may be introduced within v1; consumers should
+ignore unknown fields and rely on `schema`/`schema_version`. A breaking shape
+change requires a new schema identifier/version. Pin the tool version for strict
+reproducibility.
 
 ## Accepted input
 

@@ -7,7 +7,7 @@ description — no exploit needed. This is a cheap smoke detector so reviewing a
 tool catalog becomes routine instead of a good intention.
 
 Usage:
-    python3 scan_tools.py [--quiet] [--fail-on-incomplete] <tools-list.json>
+    python3 scan_tools.py [--quiet] [--fail-on-incomplete] [--format text|json] <tools-list.json>
 
 Where <tools-list.json> is the JSON-RPC response of a `tools/list` request, e.g.:
 
@@ -65,6 +65,16 @@ Exit codes
        with no signals to report (or with signals when --fail-on-incomplete
        is used)
 
+Output formats
+--------------
+Default is human-readable text on stdout and diagnostics on stderr.
+`--format json` writes one JSON object to stdout (schema
+`mcp-tool-scanner-report/v1`, schema_version 1) and keeps diagnostics and
+errors on stderr. Invalid input exits 2 with no JSON report on stdout. The
+JSON report includes status, exit_code, scanner_version, catalog.tools_scanned,
+findings (tool, matched_text, category, field_path), coverage, and incomplete.
+See README.md for the schema and compatibility notes.
+
 Scope and limits
 ----------------
 This is heuristic keyword matching plus a conservative name-based check for
@@ -80,6 +90,8 @@ import re
 import sys
 
 VERSION = "1.2"
+REPORT_SCHEMA = "mcp-tool-scanner-report/v1"
+REPORT_SCHEMA_VERSION = 1
 
 # Bounded inspection limits. These are intentionally explicit: a catalog is
 # untrusted input, and "scanned clean" must not mean "we walked forever" or
@@ -605,28 +617,8 @@ def _emit_catalog_error(err):
     return 2
 
 
-def main(argv):
-    args = []
-    quiet = False
-    fail_on_incomplete = False
-    for arg in argv[1:]:
-        if arg == "--quiet":
-            quiet = True
-        elif arg == "--fail-on-incomplete":
-            fail_on_incomplete = True
-        else:
-            args.append(arg)
-
-    if len(args) != 1:
-        return _emit_usage_error()
-
-    try:
-        tools, next_cursor = load_catalog_with_meta(args[0])
-    except CatalogError as err:
-        return _emit_catalog_error(err)
-
-    findings, coverage = scan_tools_with_coverage(tools)
-
+def _build_report(tools, findings, coverage, next_cursor, fail_on_incomplete):
+    """Build the versioned machine-readable report and its CLI exit code."""
     incomplete = []
     # The spec says an opaque nextCursor means there *may* be more results.
     # Any present value counts, including an empty string: treating absence as
@@ -635,6 +627,92 @@ def main(argv):
         incomplete.append("pagination (result.nextCursor is set)")
     if coverage["truncated"]:
         incomplete.append("scan limit: " + ", ".join(coverage["reasons"]))
+
+    if findings:
+        status = "findings_incomplete" if incomplete else "findings"
+        exit_code = 2 if (incomplete and fail_on_incomplete) else 1
+    elif incomplete:
+        status = "incomplete"
+        exit_code = 2
+    else:
+        status = "clean"
+        exit_code = 0
+
+    report = {
+        "schema": REPORT_SCHEMA,
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "scanner_version": VERSION,
+        "status": status,
+        "exit_code": exit_code,
+        "fail_on_incomplete": fail_on_incomplete,
+        "catalog": {"tools_scanned": len(tools)},
+        "findings": [
+            {
+                "tool": name,
+                "matched_text": matched,
+                "category": category,
+                "field_path": field_path,
+            }
+            for name, matched, category, field_path in findings
+        ],
+        "coverage": {
+            "truncated": coverage["truncated"],
+            "reasons": list(coverage["reasons"]),
+        },
+        "incomplete": incomplete,
+    }
+    return report
+
+
+def _emit_json_report(report):
+    """Write the machine-readable report to stdout; diagnostics stay stderr."""
+    try:
+        _safe_print(json.dumps(report, indent=2))
+    except OutputError:
+        _report_output_error()
+        return False
+    return True
+
+
+def main(argv):
+    args = []
+    quiet = False
+    fail_on_incomplete = False
+    output_format = "text"
+    index = 1
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--quiet":
+            quiet = True
+        elif arg == "--fail-on-incomplete":
+            fail_on_incomplete = True
+        elif arg == "--format":
+            index += 1
+            if index >= len(argv):
+                return _emit_usage_error()
+            output_format = argv[index]
+        elif arg.startswith("--format="):
+            output_format = arg.split("=", 1)[1]
+        else:
+            args.append(arg)
+        index += 1
+
+    if output_format not in ("text", "json") or len(args) != 1:
+        return _emit_usage_error()
+
+    try:
+        tools, next_cursor = load_catalog_with_meta(args[0])
+    except CatalogError as err:
+        return _emit_catalog_error(err)
+
+    findings, coverage = scan_tools_with_coverage(tools)
+    report = _build_report(tools, findings, coverage, next_cursor, fail_on_incomplete)
+    incomplete = report["incomplete"]
+
+    if output_format == "json":
+        if not _emit_json_report(report):
+            return 2
+        return report["exit_code"]
 
     try:
         if findings:
@@ -652,9 +730,7 @@ def main(argv):
                     "INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr
                 )
             print_footer(quiet)
-            if incomplete and fail_on_incomplete:
-                return 2
-            return 1
+            return report["exit_code"]
 
         if incomplete:
             _safe_print("INCOMPLETE: " + "; ".join(incomplete), file=sys.stderr)

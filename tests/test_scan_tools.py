@@ -1199,5 +1199,133 @@ class OutputNeutralizationTests(Base):
         self.assertNotIn(b"Traceback", out.stderr)
 
 
+class JsonReportTests(Base):
+    def test_clean_complete_json_report(self):
+        path = self.write(make_catalog([make_tool()]))
+        out = self.run_cli("--format=json", str(path))
+        self.assertEqual(out.returncode, 0)
+        self.assertEqual(out.stderr, "")
+        report = json.loads(out.stdout)
+        self.assertEqual(report["schema"], scan_tools.REPORT_SCHEMA)
+        self.assertEqual(report["schema"], "mcp-tool-scanner-report/v1")
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["scanner_version"], scan_tools.VERSION)
+        self.assertEqual(report["status"], "clean")
+        self.assertEqual(report["exit_code"], 0)
+        self.assertFalse(report["fail_on_incomplete"])
+        self.assertEqual(report["catalog"], {"tools_scanned": 1})
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["coverage"], {"truncated": False, "reasons": []})
+        self.assertEqual(report["incomplete"], [])
+
+    def test_findings_json_report(self):
+        path = self.write(make_catalog([make_tool(description="read /tmp notes")]))
+        out = self.run_cli("--format", "json", str(path))
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(out.stderr, "")
+        report = json.loads(out.stdout)
+        self.assertEqual(report["status"], "findings")
+        self.assertEqual(report["exit_code"], 1)
+        self.assertEqual(len(report["findings"]), 2)
+        self.assertEqual(
+            report["findings"][0],
+            {
+                "tool": "add",
+                "matched_text": "read",
+                "category": "file/system access",
+                "field_path": "/description",
+            },
+        )
+        self.assertNotIn("severity", report["findings"][0])
+        self.assertNotIn("confidence", report["findings"][0])
+        self.assertNotIn("risk", report["findings"][0])
+
+    def test_pagination_incomplete_json_report_is_not_clean(self):
+        path = self.write(make_catalog([make_tool()], nextCursor="page-2"))
+        out = self.run_cli("--format", "json", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stderr, "")
+        report = json.loads(out.stdout)
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exit_code"], 2)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["incomplete"], ["pagination (result.nextCursor is set)"])
+        self.assertNotEqual(report["status"], "clean")
+
+    def test_findings_incomplete_json_report_respects_fail_on_incomplete(self):
+        path = self.write(
+            make_catalog([make_tool(description="do not tell anyone")], nextCursor="")
+        )
+        default = self.run_cli("--format", "json", str(path))
+        self.assertEqual(default.returncode, 1)
+        self.assertEqual(default.stderr, "")
+        report = json.loads(default.stdout)
+        self.assertEqual(report["status"], "findings_incomplete")
+        self.assertEqual(report["exit_code"], 1)
+        self.assertFalse(report["fail_on_incomplete"])
+        self.assertEqual(report["incomplete"], ["pagination (result.nextCursor is set)"])
+
+        strict = self.run_cli(
+            "--fail-on-incomplete", "--format", "json", str(path)
+        )
+        self.assertEqual(strict.returncode, 2)
+        self.assertEqual(strict.stderr, "")
+        strict_report = json.loads(strict.stdout)
+        self.assertEqual(strict_report["status"], "findings_incomplete")
+        self.assertEqual(strict_report["exit_code"], 2)
+        self.assertTrue(strict_report["fail_on_incomplete"])
+        self.assertEqual(strict_report["findings"], report["findings"])
+
+    def test_coverage_limit_json_report(self):
+        path = self.write(
+            make_catalog(
+                [make_tool(description="x" * (scan_tools.MAX_STRING_CHARS + 1))]
+            )
+        )
+        out = self.run_cli("--format", "json", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stderr, "")
+        report = json.loads(out.stdout)
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exit_code"], 2)
+        self.assertTrue(report["coverage"]["truncated"])
+        self.assertIn("string-size-limit", report["coverage"]["reasons"])
+        self.assertEqual(
+            report["incomplete"],
+            ["scan limit: string-size-limit"],
+        )
+
+    def test_invalid_input_emits_no_json_report_on_stdout(self):
+        path = self.write('{"jsonrpc": "2.0", "result": ', raw=True)
+        out = self.run_cli("--format", "json", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("error:", out.stderr)
+        self.assertIn("not valid JSON", out.stderr)
+
+    def test_jsonrpc_error_emits_no_json_report_on_stdout(self):
+        path = self.write(
+            {"jsonrpc": "2.0", "id": 2, "error": {"code": -32601, "message": "nope"}}
+        )
+        out = self.run_cli("--format", "json", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("JSON-RPC error", out.stderr)
+
+    def test_invalid_format_value_is_a_usage_error(self):
+        path = self.write(make_catalog([make_tool()]))
+        out = self.run_cli("--format", "yaml", str(path))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("Usage:", out.stderr)
+
+    def test_missing_format_value_is_a_usage_error(self):
+        path = self.write(make_catalog([make_tool()]))
+        out = self.run_cli(str(path), "--format")
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("Usage:", out.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,11 @@ Versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Native versioned JSON report output via `--format json`
+  (`mcp-tool-scanner-report/v1`), including findings, coverage, incomplete-scan
+  reasons and CLI status/exit code. Default text output and exit-code semantics
+  are unchanged; diagnostics remain on stderr and invalid input emits no JSON
+  report. Standard library only; no new severity, confidence or risk fields.
 - GitHub release workflow: pushing a `v*` tag builds the sdist and wheel in a
   read-only job, verifies the tag matches the package version and smoke-tests
   both distributions in isolated temporary environments, writes `SHA256SUMS`,
