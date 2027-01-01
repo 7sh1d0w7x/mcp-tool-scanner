@@ -41,6 +41,14 @@ jobs:
           ls -l "$DIST_DIR"
           cat "$DIST_DIR/$CHECKSUM_FILE"
 
+      - name: Publication boundary guard
+        run: |
+          set -euo pipefail
+          python3 scripts/boundary_guard.py check \
+            --root . \
+            --config publication-boundary.json \
+            --artifact-dir "$DIST_DIR"
+
       - name: Verify release artifacts
         run: |
           set -euo pipefail

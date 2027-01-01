@@ -1,0 +1,27 @@
+# Explicit sdist publication boundary. Keep this list small and public.
+include LICENSE README.md pyproject.toml scan_tools.py
+recursive-include scripts *.py
+recursive-include tests *.py
+
+# Private/commercial directories must never enter the source distribution.
+prune internal
+prune private
+prune private-material
+prune pro
+prune business
+prune enterprise
+prune commercial
+prune commercial-ip
+prune deploy
+prune deploy-kit
+prune strategy
+prune outreach
+prune clients
+prune customers
+prune customer-data
+prune phoenix-commercial-ip
+prune recovery-reports
+
+# Never package credentials or runtime/machine data.
+recursive-exclude * .env .env.* *.pem *.key *.p12 *.pfx *.kdbx id_rsa* id_ed25519*
+global-exclude __pycache__ *.pyc *.pyo

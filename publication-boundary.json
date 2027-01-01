@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "repository": "7sh1d0w7x/mcp-tool-scanner",
+  "extra_deny": [
+    "**/mcp-gui*/**"
+  ],
+  "allowlist": {
+    "git": [],
+    "package": [],
+    "artifacts": [
+      "dist/SHA256SUMS",
+      "dist/*.whl",
+      "dist/*.tar.gz"
+    ]
+  }
+}

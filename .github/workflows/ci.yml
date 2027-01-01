@@ -20,6 +20,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Publication boundary guard
+        run: python3 scripts/boundary_guard.py check --root . --config publication-boundary.json
+
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 

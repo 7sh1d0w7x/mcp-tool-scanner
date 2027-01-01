@@ -8,6 +8,10 @@ Versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Publication-boundary guard (`scripts/boundary_guard.py`) with regression
+  tests for Git staging/tree, npm pack, Cargo package, Tauri resources and
+  release archive scans, plus explicit release-asset allowlists and
+  `MANIFEST.in` exclusions for private/commercial directories.
 - Native versioned JSON report output via `--format json`
   (`mcp-tool-scanner-report/v1`), including findings, coverage, incomplete-scan
   reasons and CLI status/exit code. Default text output and exit-code semantics

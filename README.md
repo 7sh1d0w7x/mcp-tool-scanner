@@ -330,8 +330,28 @@ python3 -m unittest discover -s tests -v
 The suite covers catalog validation (every rejection path above), metadata fields
 and JSON Pointer paths, pagination/limit coverage, malformed JSON, clean /
 suspicious / empty catalogs, word-boundary behaviour, permission-claim
-mismatches, exit codes, and stdout/stderr separation.
-CI runs the suite plus a CLI contract check.
+mismatches, exit codes, stdout/stderr separation, and the publication-boundary
+guard (Git staging/tree, npm pack, Cargo package, Tauri resources, archive
+artifacts, explicit release allowlists).
+CI runs the suite plus a CLI contract check and the publication-boundary guard.
+
+## Publication boundary
+
+`scripts/boundary_guard.py` is a standard-library-only check for accidental
+publication of private/commercial files or release artifacts:
+
+```bash
+python3 scripts/boundary_guard.py check --root . --config publication-boundary.json
+python3 scripts/boundary_guard.py artifacts --root . --config publication-boundary.json --artifact-dir dist
+```
+
+It fails closed with a non-zero exit code and an explicit `ERROR:` line when a
+path matches a private/commercial pattern, is absent from an explicit
+allowlist, or an archive contains a blocked member. `MANIFEST.in` whitelists
+the public sdist content and prunes private directories; `pyproject.toml`
+keeps `include-package-data = false` and only the `scan_tools` module in the
+wheel. No private paths, credentials or customer data are embedded in this
+configuration.
 
 ## Benchmark
 

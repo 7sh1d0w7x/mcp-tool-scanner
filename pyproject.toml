@@ -27,3 +27,4 @@ mcp-scan = "scan_tools:cli"
 
 [tool.setuptools]
 py-modules = ["scan_tools"]
+include-package-data = false
