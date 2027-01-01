@@ -20,14 +20,11 @@ import argparse
 import fnmatch
 import glob
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import zipfile
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 
@@ -88,11 +85,16 @@ DEFAULT_DENY = (
 )
 
 
-@dataclass(frozen=True)
 class GuardConfig:
-    deny: tuple[str, ...]
-    allow: dict[str, tuple[str, ...]]
-    repository: str | None = None
+    def __init__(
+        self,
+        deny: tuple[str, ...],
+        allow: dict[str, tuple[str, ...]],
+        repository: str | None = None,
+    ) -> None:
+        self.deny = deny
+        self.allow = allow
+        self.repository = repository
 
 
 def _normalize(name: str) -> str:
@@ -280,12 +282,9 @@ def check_cargo(root: Path, config: GuardConfig) -> tuple[list[str], list[str]]:
         raise GuardError(f"Cargo.toml not found in {root}")
     if shutil.which("cargo") is None:
         raise GuardError("cargo executable not found")
-    env = os.environ.copy()
-    env["CARGO_NET_OFFLINE"] = "true"
     output = _run(
         ["cargo", "package", "--list", "--allow-dirty"],
         cwd=root,
-        env=env,
     )
     names = sorted({line.strip() for line in output.splitlines() if line.strip()})
     if not names:
